@@ -66,7 +66,15 @@ function sign(payload) {
   return `${encoded}.${mac}`;
 }
 function result(status, code, extra = {}) {
-  return { ok: status === 'active', authorized: status === 'active', status, code, ...extra };
+  const active = status === 'active';
+  return {
+    ok: active,
+    authorized: active,
+    // The current APK accepts success only when status is exactly "ok".
+    status: active ? 'ok' : status,
+    code,
+    ...extra
+  };
 }
 function verifyLicense(req) {
   const key = bodyValue(req.body, 'license_key', 'licenseKey', 'key');
@@ -81,8 +89,22 @@ function verifyLicense(req) {
     return { response: result('invalid', 'DEVICE_LIMIT_REACHED') };
   }
   if (!license.devices.includes(device)) { license.devices.push(device); license.updatedAt = new Date().toISOString(); writeStore(store); }
-  const payload = { key_id: digest(key).slice(0, 16), device, plan: license.plan, expires_at: license.expiresAt };
-  return { license, response: result('active', 'LICENSE_OK', { token: sign(payload), plan: license.plan, expires_at: license.expiresAt, device_id: device }) };
+  const now = Date.now();
+  const expiresAtMs = license.expiresAt ? Date.parse(license.expiresAt) : 0;
+  const payload = { key_id: digest(key).slice(0, 16), device, plan: license.plan, expires_at: expiresAtMs };
+  return {
+    license,
+    response: result('active', 'LICENSE_OK', {
+      token: sign(payload),
+      license_id: digest(key).slice(0, 16),
+      duration: license.expiresAt ? Math.max(0, expiresAtMs - now) : 0,
+      regatta_plan: license.plan,
+      activated_at: now,
+      expires_at: expiresAtMs,
+      seconds_left: license.expiresAt ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : 0,
+      device_id: device
+    })
+  };
 }
 
 app.get('/', (_req, res) => res.json({ service: 'regtools-license-server', version: SERVICE_VERSION, status: 'online' }));

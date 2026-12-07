@@ -110,7 +110,8 @@ function verifyLicense(req) {
     response: result('active', 'LICENSE_OK', {
       token: sign(payload),
       license_id: digest(key).slice(0, 16),
-      license_status: 'ok',
+      // The APK compares this field literally with the uppercase value ACTIVE.
+      license_status: 'ACTIVE',
       duration: license.expiresAt ? Math.max(0, expiresAtMs - now) : 0,
       regatta_plan: license.plan,
       activated_at: now,

@@ -77,8 +77,21 @@ function result(status, code, extra = {}) {
   };
 }
 function verifyLicense(req) {
-  const key = bodyValue(req.body, 'license_key', 'licenseKey', 'key');
-  const deviceId = bodyValue(req.body, 'device_id', 'deviceId', 'device', 'installation_id', 'installationId');
+  let key = bodyValue(req.body, 'license_key', 'licenseKey', 'key');
+  let deviceId = bodyValue(req.body, 'device_id', 'deviceId', 'device', 'installation_id', 'installationId');
+  // The APK uses GET /status with the activation token in Authorization and the device in X-Device-ID.
+  const bearer = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if ((!key || !deviceId) && bearer) {
+    try {
+      const [encoded, mac] = bearer.split('.');
+      const expected = crypto.createHmac('sha256', SIGNING_SECRET || 'unset').update(encoded).digest('base64url');
+      if (encoded && mac && crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) {
+        const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+        deviceId = deviceId || String(req.get('x-device-id') || payload.device || '');
+        key = Object.keys(store.licenses).find((candidate) => digest(candidate).slice(0, 16) === payload.key_id) || '';
+      }
+    } catch { /* invalid token is handled below */ }
+  }
   if (!key || !deviceId) return { response: result('invalid', 'LICENSE_KEY_OR_DEVICE_MISSING') };
   const license = store.licenses[key];
   if (!license) return { response: result('invalid', 'LICENSE_NOT_FOUND') };
